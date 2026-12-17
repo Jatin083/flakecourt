@@ -1,0 +1,7 @@
+{
+  "repo": "..",
+  "runner": "vitest",
+  "command": "node node_modules/vitest/vitest.mjs run --config tests/fixtures/vitest.config.ts",
+  "runs": 6,
+  "timeoutMs": 60000
+}

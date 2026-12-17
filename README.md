@@ -1,6 +1,6 @@
 # flakecourt
 
-Windows-first TypeScript skeleton for a flaky-test repair team. **All five roles are stubs** in `src/stubs.ts`. The workflow exercises retries and recovery without calling AI, modifying target code, starting a scheduler, or contacting GitHub or SonarQube. `@future-agi/omega-core` runs five tool steps through `AgentWorkflowRunner`. The Judge → Fixer loop exits on acceptance or after three passes. Omega Memory is a transitive dependency of Core.
+Windows-first TypeScript skeleton for a flaky-test repair team. **Scout runs real test commands without AI.** Diagnoser, Fixer, Judge and Reporter are still stubs in `src/stubs.ts`. `@future-agi/omega-core` runs five tool steps through `AgentWorkflowRunner`. The Judge → Fixer loop exits on acceptance or after three passes. Omega Memory is a transitive dependency of Core.
 
 ## Run in PowerShell
 
@@ -10,16 +10,16 @@ Use Node.js 22.18+ and npm. No tokens or `.env` are required.
 npm.cmd ci
 npm.cmd run build
 npm.cmd test
-npm.cmd start
+npm.cmd start -- examples/scout-fixture.json
 # Substitute the UUID printed by start:
 npm.cmd run resume -- <run-id>
 ```
 
-The stub Judge has no evidence. Expect three rejections and `Stub: needs-human`, not a verified fix. A completed run can be resumed without repeating the roles. Use one process per run ID.
+Scout reports all flaky tests. The single-case workflow takes the first reported test; with no flakes it goes straight to Reporter with `no-flakes`. The stub Judge has no evidence. For the labelled fixture expect three rejections and `Workflow: needs-human`, not a verified fix. A completed run can be resumed without repeating the roles. Use one process per run ID.
 
 ## Standalone Scout collection
 
-After building, run `npm.cmd run scout -- scout.json`. This runs tests without AI, separate from the five-role stub workflow. Use a trusted config and target checkout: `command` runs in the system shell with your permissions. Example `scout.json`:
+After building, run `npm.cmd run scout -- scout.json`. This runs just Scout. Use `npm.cmd run scout -- resume <run-id>` to continue it, or `npm.cmd run resume -- <run-id>` for the full Omega workflow. Use a trusted config and target checkout: `command` runs in the system shell with your permissions. Example `scout.json`:
 
 ```json
 {
@@ -35,7 +35,7 @@ After building, run `npm.cmd run scout -- scout.json`. This runs tests without A
 
 Each completed run appends to the printed `runs/<id>/tests.jsonl` file. Rows contain `testId` (relative file and full test name), `status` (`pass` or `fail`), `durationMs` (null if absent), `error` (short redacted first line or null), `run` (one-based), and `commitSha` (target HEAD before that invocation). Skipped and todo tests have no pass/fail result and are omitted. Keep secrets out of test names.
 
-Assertion failures are observations. A timeout, startup failure, missing or inconsistent report, or no executed tests stops collection with a nonzero exit; earlier runs remain on disk. Timeouts terminate the Windows Job Object or POSIX process group. Scout does not classify flakes or invoke other roles.
+Assertion failures are observations. A timeout, startup failure, missing or inconsistent report, or no executed tests stops collection with a nonzero exit; earlier runs remain on disk. Timeouts terminate the Windows Job Object or POSIX process group. Scout writes `flakes.json` and prints one entry for each test that both passed and failed on the **same commit**. `runs` counts observations of that test at that SHA, and `failureRate` is `failures / runs` (0–1). Always-failing tests are not flakes.
 
 ## Role contracts
 
@@ -47,7 +47,9 @@ Assertion failures are observations. A timeout, startup failure, missing or inco
 
 ## Recovery and logs
 
-The stub CLI writes `.stub-runs/<id>/run.log` and `checkpoint.json` locally. `runs/` is reserved for real runs. See the [illustrative Omega stub log](examples/stub-run.log).
+Inside `runs/<id>/`, Scout saves the resolved config in `scout.json` and atomically replaces `scout-progress.json` after flushing each run to `tests.jsonl`. Resume uses the saved config, removes any uncommitted tail and restarts at the first unfinished run. For example, interruption during run 150 keeps runs 1–149. Run numbers are exposed to the target as `FLAKECOURT_SCOUT_RUN`. Only resume a trusted local directory: the saved command will execute again. Do not put credentials in it.
+
+The full workflow also writes `run.log` and Omega's `checkpoint.json`. The [historical stub log](examples/stub-run.log) predates real collection.
 
 Following [Omega’s crash recovery guide](https://github.com/future-agi/omega/blob/main/docs/public-docs/how-to/workflows/resume-after-a-crash.md), the runner awaits each `workflow.checkpointed` event while its full checkpoint is flushed to a temporary file and renamed. `runner.resume` continues from the saved frontier; each role is a separate superstep. If killed during the first step before a checkpoint exists, the same run ID starts again at Scout. Never delete the checkpoint to force a retry. Old pre-Omega checkpoints are incompatible.
 
@@ -55,7 +57,7 @@ An interrupted step may execute again. Future adapters must use `Context.key` (r
 
 ## Controlled fixture — made by us
 
-`tests/fixtures/controlled-flake.ts` simulates a timing race, not a failure found in another project. Every third run fails deterministically. The unit suite asserts both outcomes so CI stays stable. For a standalone reproduction:
+`tests/fixtures/controlled-flake.ts` simulates a timing race, not a failure found in another project. Every third run fails deterministically. The unit suite asserts both outcomes so CI stays stable. To measure it through Scout, run `npm.cmd run scout -- examples/scout-fixture.json`. Its opt-in Vitest config executes the labelled test six times, separately from normal CI. For a standalone reproduction:
 
 ```powershell
 $env:FLAKECOURT_FIXTURE_RUN = '1'
