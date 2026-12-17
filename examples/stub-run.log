@@ -1,19 +1,21 @@
-# STUB EXAMPLE — historical dry run before Omega migration; not real test evidence.
-2026-12-17T05:54:02.777Z Scout attempt=1 started
-2026-12-17T05:54:02.798Z Scout attempt=1 completed
-2026-12-17T05:54:02.823Z Diagnoser attempt=1 started
-2026-12-17T05:54:02.846Z Diagnoser attempt=1 completed
-2026-12-17T05:54:02.870Z Fixer attempt=1 started
-2026-12-17T05:54:02.892Z Fixer attempt=1 completed
-2026-12-17T05:54:02.916Z Judge attempt=1 started
-2026-12-17T05:54:02.933Z Judge attempt=1 rejected
-2026-12-17T05:54:02.953Z Fixer attempt=2 started
-2026-12-17T05:54:02.975Z Fixer attempt=2 completed
-2026-12-17T05:54:02.992Z Judge attempt=2 started
-2026-12-17T05:54:03.013Z Judge attempt=2 rejected
-2026-12-17T05:54:03.031Z Fixer attempt=3 started
-2026-12-17T05:54:03.048Z Fixer attempt=3 completed
-2026-12-17T05:54:03.063Z Judge attempt=3 started
-2026-12-17T05:54:03.079Z Judge attempt=3 rejected
-2026-12-17T05:54:03.093Z Reporter attempt=3 started
-2026-12-17T05:54:03.110Z Reporter attempt=3 needs-human
+# STUB EXAMPLE — illustrative Omega run, not real test evidence.
+2026-12-17T05:54:02.750Z Run started — Flakecourt workflow
+2026-12-17T05:54:02.777Z Scout attempt=1 started — test=unavailable
+2026-12-17T05:54:02.798Z Scout attempt=1 completed — no sample
+2026-12-17T05:54:02.823Z Diagnoser attempt=1 started — test=unavailable
+2026-12-17T05:54:02.846Z Diagnoser attempt=1 completed — cause=unknown
+2026-12-17T05:54:02.870Z Fixer attempt=1 started — test=unavailable
+2026-12-17T05:54:02.892Z Fixer attempt=1 completed — revision=none
+2026-12-17T05:54:02.916Z Judge attempt=1 started — test=unavailable
+2026-12-17T05:54:02.933Z Judge attempt=1 rejected — reason=Stub: no evidence collected
+2026-12-17T05:54:02.953Z Fixer attempt=2 started — test=unavailable
+2026-12-17T05:54:02.972Z Fixer attempt=2 completed — revision=none
+2026-12-17T05:54:02.992Z Judge attempt=2 started — test=unavailable
+2026-12-17T05:54:03.013Z Judge attempt=2 rejected — reason=Stub: no evidence collected
+2026-12-17T05:54:03.031Z Fixer attempt=3 started — test=unavailable
+2026-12-17T05:54:03.048Z Fixer attempt=3 completed — revision=none
+2026-12-17T05:54:03.063Z Judge attempt=3 started — test=unavailable
+2026-12-17T05:54:03.079Z Judge attempt=3 rejected — reason=Stub: no evidence collected
+2026-12-17T05:54:03.093Z Reporter attempt=3 started — test=unavailable
+2026-12-17T05:54:03.110Z Reporter attempt=3 completed — outcome=needs-human
+2026-12-17T05:54:03.125Z Run stopped — succeeded: needs-human

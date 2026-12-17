@@ -27,7 +27,7 @@ The stub Judge has no evidence. Expect three rejections and `Stub: needs-human`,
 
 ## Recovery and logs
 
-The stub CLI writes `.stub-runs/<id>/run.log` and `checkpoint.json` locally. `runs/` is reserved for real runs. See the [historical stub example](examples/stub-run.log).
+The stub CLI writes `.stub-runs/<id>/run.log` and `checkpoint.json` locally. `runs/` is reserved for real runs. See the [illustrative Omega stub log](examples/stub-run.log).
 
 Following [Omega’s crash recovery guide](https://github.com/future-agi/omega/blob/main/docs/public-docs/how-to/workflows/resume-after-a-crash.md), the runner awaits each `workflow.checkpointed` event while its full checkpoint is flushed to a temporary file and renamed. `runner.resume` continues from the saved frontier; each role is a separate superstep. If killed during the first step before a checkpoint exists, the same run ID starts again at Scout. Never delete the checkpoint to force a retry. Old pre-Omega checkpoints are incompatible.
 
