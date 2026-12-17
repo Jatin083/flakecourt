@@ -17,6 +17,26 @@ npm.cmd run resume -- <run-id>
 
 The stub Judge has no evidence. Expect three rejections and `Stub: needs-human`, not a verified fix. A completed run can be resumed without repeating the roles. Use one process per run ID.
 
+## Standalone Scout collection
+
+After building, run `npm.cmd run scout -- scout.json`. This runs tests without AI, separate from the five-role stub workflow. Use a trusted config and target checkout: `command` runs in the system shell with your permissions. Example `scout.json`:
+
+```json
+{
+  "repo": "../target",
+  "runner": "vitest",
+  "command": "npm test --",
+  "runs": 5,
+  "timeoutMs": 60000
+}
+```
+
+`repo` is relative to the config file or absolute. Install the target's dependencies first. Use a single non-watch command that forwards trailing arguments (here the target's `test` script runs `vitest run`). For Jest use `"runner": "jest"` and a command such as `"node node_modules/jest/bin/jest.js --runInBand"`. Scout adds JSON reporter and output flags.
+
+Each completed run appends to the printed `runs/<id>/tests.jsonl` file. Rows contain `testId` (relative file and full test name), `status` (`pass` or `fail`), `durationMs` (null if absent), `error` (short redacted first line or null), `run` (one-based), and `commitSha` (target HEAD before that invocation). Skipped and todo tests have no pass/fail result and are omitted. Keep secrets out of test names.
+
+Assertion failures are observations. A timeout, startup failure, missing or inconsistent report, or no executed tests stops collection with a nonzero exit; earlier runs remain on disk. Timeouts terminate the Windows Job Object or POSIX process group. Scout does not classify flakes or invoke other roles.
+
 ## Role contracts
 
 1. **Scout** reruns tests without AI and records failures and total runs.

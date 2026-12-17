@@ -160,5 +160,6 @@ vite.config.ts.timestamp-*
 .stub-runs/
 !examples/stub-run.log
 runs/**/*.json
+runs/**/*.jsonl
 runs/**/*.tmp
 !runs/**/*.log
