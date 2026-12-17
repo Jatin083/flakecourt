@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "resume": "node dist/index.js resume",
+    "fixture": "node --env-file-if-exists=.env tests/fixtures/run.ts",
     "test": "vitest run"
   },
   "dependencies": {
