@@ -157,6 +157,8 @@ vite.config.ts.timestamp-*
 .nx/migrate-runs
 
 # Local workflow state; only structured logs belong in Git
+.stub-runs/
+!examples/stub-run.log
 runs/**/*.json
 runs/**/*.tmp
 !runs/**/*.log

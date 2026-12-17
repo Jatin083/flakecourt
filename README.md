@@ -1,6 +1,6 @@
 # flakecourt
 
-Windows-first TypeScript skeleton for a flaky-test repair team. **All five roles are stubs** in `src/stubs.ts`. The workflow exercises retries and recovery without calling AI, modifying target code, starting a scheduler, or contacting GitHub or SonarQube. The three `@future-agi` Omega packages are installed for later integrations; the current runner uses local files.
+Windows-first TypeScript skeleton for a flaky-test repair team. **All five roles are stubs** in `src/stubs.ts`. The workflow exercises retries and recovery without calling AI, modifying target code, starting a scheduler, or contacting GitHub or SonarQube. `@future-agi/omega-core` runs five tool steps through `AgentWorkflowRunner`. The Judge → Fixer loop exits on acceptance or after three passes. Omega Memory is a transitive dependency of Core.
 
 ## Run in PowerShell
 
@@ -27,9 +27,11 @@ The stub Judge has no evidence. Expect three rejections and `Stub: needs-human`,
 
 ## Recovery and logs
 
-`runs/<id>/checkpoint.json` stores the next role, attempt, case data and event history locally. A flushed temporary file replaces the checkpoint before and after each step. Resume reconstructs `run.log` from that history, including after a crash between the two file updates. A committed log alone cannot resume a run.
+The stub CLI writes `.stub-runs/<id>/run.log` and `checkpoint.json` locally. `runs/` is reserved for real runs. See the [historical stub example](examples/stub-run.log).
 
-An interrupted step may execute again. Future adapters must use `Context.key` (run ID, role, attempt) to look up and reuse existing effects before acting, including worktrees, commits and PRs. The checkpoint cannot guarantee exactly-once external actions by itself. Keep credentials out of case data. Only UTC times, fixed role and status labels, and attempt numbers enter Git-trackable logs; never add raw prompts, errors or tool output.
+Following [Omega’s crash recovery guide](https://github.com/future-agi/omega/blob/main/docs/public-docs/how-to/workflows/resume-after-a-crash.md), the runner awaits each `workflow.checkpointed` event while its full checkpoint is flushed to a temporary file and renamed. `runner.resume` continues from the saved frontier; each role is a separate superstep. If killed during the first step before a checkpoint exists, the same run ID starts again at Scout. Never delete the checkpoint to force a retry. Old pre-Omega checkpoints are incompatible.
+
+An interrupted step may execute again. Future adapters must use `Context.key` (run ID, role, attempt) to look up and reuse existing effects before acting, including worktrees, commits and PRs. The checkpoint cannot guarantee exactly-once external actions by itself. Keep credentials out of case data. Logs include UTC timestamps, lifecycle events and short redacted details such as failure counts, causes and rejection reasons. A forced kill cannot log its own stop; the next invocation records the interruption before resuming. Never pass credentials in agent results or exceptions: redaction is a safeguard, not a way to safely process arbitrary secrets.
 
 ## Controlled fixture — made by us
 
