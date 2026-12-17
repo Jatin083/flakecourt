@@ -23,6 +23,37 @@ export async function readScoutConfig(path: string) {
 
 export type ScoutConfig = Awaited<ReturnType<typeof readScoutConfig>>;
 
+export interface FlakyTest {
+  testId: string;
+  commitSha: string;
+  failures: number;
+  runs: number;
+  failureRate: number;
+}
+
+type Result = Pick<Observation, 'testId' | 'status'> & { commitSha: string; run: number };
+
+// Input is the append-ordered JSONL stream. Keep counts, not every assertion in memory.
+export async function classify(results: AsyncIterable<Result> | Iterable<Result>): Promise<FlakyTest[]> {
+  const totals = new Map<string, { testId: string; commitSha: string; failures: number; runs: number; last: number }>();
+  for await (const { testId, commitSha, status, run } of results) {
+    const key = `${commitSha}:${testId}`;
+    const count = totals.get(key) ?? { testId, commitSha, failures: 0, runs: 0, last: 0 };
+    if (run <= count.last) throw new Error('Duplicate or unordered test observation');
+    count.last = run;
+    count.runs++;
+    if (status === 'fail') count.failures++;
+    totals.set(key, count);
+  }
+  const flakes: FlakyTest[] = [];
+  for (const { testId, commitSha, failures, runs } of totals.values()) {
+    if (failures > 0 && failures < runs) {
+      flakes.push({ testId, commitSha, failures, runs, failureRate: failures / runs });
+    }
+  }
+  return flakes;
+}
+
 interface Observation {
   testId: string;
   status: 'pass' | 'fail';

@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { parseReport, readScoutConfig } from '../src/scout-report.ts';
+import { classify, parseReport, readScoutConfig } from '../src/scout-report.ts';
 
 it('resolves the target from the config directory and rejects invalid run limits', async () => {
   const root = await mkdtemp(join(tmpdir(), 'scout config '));
@@ -19,6 +19,22 @@ it('resolves the target from the config directory and rejects invalid run limits
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it('counts only mixed outcomes for the same test on the same commit', async () => {
+  const row = (testId: string, commitSha: string, run: number, status: 'pass' | 'fail') =>
+    ({ testId, commitSha, run, status });
+  expect(await classify([
+    row('mixed', 'a', 1, 'fail'), row('stable', 'a', 1, 'pass'), row('broken', 'a', 1, 'fail'),
+    row('mixed', 'a', 2, 'pass'), row('stable', 'a', 2, 'pass'), row('broken', 'a', 2, 'fail'),
+    row('mixed', 'a', 4, 'fail'), row('stable', 'b', 5, 'fail'), row('mixed', 'b', 5, 'pass'),
+    row('mixed', 'b', 6, 'fail'),
+  ])).toEqual([
+    { testId: 'mixed', commitSha: 'a', runs: 3, failures: 2, failureRate: 2 / 3 },
+    { testId: 'mixed', commitSha: 'b', runs: 2, failures: 1, failureRate: 0.5 },
+  ]);
+  const first = row('duplicate', 'a', 1, 'pass');
+  await expect(classify([first, { ...first, status: 'fail' }])).rejects.toThrow('Duplicate');
 });
 
 const repo = process.cwd();
