@@ -3,7 +3,7 @@ import { maskKnownCredentialValues } from '@future-agi/omega-core';
 import type { CaseData, Role } from './types.js';
 
 // Treat all role text as untrusted, including exception messages and test IDs.
-function redact(text: string) {
+export function redact(text: string) {
   if (text.length > 2048) return '[oversized detail omitted]';
   let safe = maskKnownCredentialValues(text);
   for (const [name, value] of Object.entries(process.env)) {
