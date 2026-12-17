@@ -4,14 +4,16 @@ import type { CaseData, Role } from './types.js';
 
 // Treat all role text as untrusted, including exception messages and test IDs.
 function redact(text: string) {
-  let safe = maskKnownCredentialValues(text).replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ');
+  if (text.length > 2048) return '[oversized detail omitted]';
+  let safe = maskKnownCredentialValues(text);
   for (const [name, value] of Object.entries(process.env)) {
     if (value && /token|secret|password|credential|key|auth/i.test(name)) {
       safe = safe.replaceAll(value, '[redacted]');
     }
   }
   return safe
-    .replace(/\b(?:authorization|bearer|basic|password|passwd|token|api[-_ ]?key|secret|credential|cookie|private key)\b.*|\S*(?:secret|password|token|api[_-]?key)\S*.*/gi, '[redacted]')
+    .replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ')
+    .replace(/(?:authorization|bearer|basic|password|passwd|token|api[-_ ]?key|secret|credential|cookie|private key|sessionid|access_key|signature).*/i, '[redacted]')
     .replace(/\S+:\/\/\S+|(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)\S+|[\w+\/=.-]{32,}/gi, '[redacted]')
     .slice(0, 140);
 }

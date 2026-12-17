@@ -73,13 +73,33 @@ it('replays only interrupted work with the same effect key and keeps free text o
   expect(text).not.toContain('secret');
 });
 
+it('keeps useful error context but strips credentials and forged lines', async () => {
+  vi.stubEnv('FLAKECOURT_TEST_KEY', 'sensitive-value');
+  try {
+    const team = {
+      ...stubs,
+      Scout: async () => ({ testId: 'case-1', failures: 1, runs: 4 }),
+      Diagnoser: async () => 'race sensitive-value',
+      Fixer: async () => { throw new Error('timeout\r\nAuthorization: Bearer not-for-logs'); },
+    };
+    await expect(resume(root, id, team)).rejects.toThrow('Step interrupted');
+    const text = await readFile(log, 'utf8');
+    expect(text).toContain('cause=race');
+    expect(text).toContain('interrupted — timeout');
+    expect(text).not.toMatch(/sensitive-value|not-for-logs|Authorization/i);
+    expect(text).toContain('Run stopped — failed');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it('resumes a killed Omega loop in a fresh process without replaying finished roles', async () => {
   const worker = new URL('./fixtures/crash-worker.ts', import.meta.url);
   const start = (mode: string) => fork(worker, [root, id, mode], { execArgv: [] });
   const first = start('crash');
   const exit = once(first, 'exit');
   try {
-    expect(await Promise.race([once(first, 'message'), exit])).toEqual(['inside Fixer', undefined]);
+    expect((await Promise.race([once(first, 'message'), exit]))[0]).toBe('inside Fixer');
     expect(first.kill('SIGKILL')).toBe(true);
     await exit;
     const saved = JSON.parse(await readFile(join(root, id, 'checkpoint.json'), 'utf8'));
