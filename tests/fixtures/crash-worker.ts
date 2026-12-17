@@ -7,10 +7,11 @@ import type { Context } from '../../src/types.ts';
 
 const [root, id, mode] = process.argv.slice(2);
 const record = ({ key }: Context) => appendFile(join(root, 'calls'), `${key}\n`, { flush: true });
+const sample = { testId: 'timing.test', failures: 2, runs: 6, failureRate: 2 / 6, commitSha: 'abc' };
 const outcome = await resume(root, id, {
   async Scout(ctx) {
     await record(ctx);
-    return { testId: 'timing.test', failures: 2, runs: 6 };
+    return [sample];
   },
   async Diagnoser(ctx) {
     await record(ctx);
@@ -20,7 +21,7 @@ const outcome = await resume(root, id, {
     await record(ctx);
     if (ctx.attempt === 2) {
       // The replacement process must see the same inputs, not just the same key.
-      assert.deepEqual(ctx.data.sample, { testId: 'timing.test', failures: 2, runs: 6 });
+      assert.deepEqual(ctx.data.sample, sample);
       assert.equal(ctx.data.cause, 'late completion');
       assert.equal(ctx.data.revision, 'patch-1');
       assert.equal(ctx.data.judgment?.reason, 'Stub: no evidence collected');

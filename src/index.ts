@@ -1,14 +1,15 @@
-import { createRun, resume } from './workflow.js';
-import { stubs } from './stubs.js';
+import { redact } from './logger.ts';
+import { openScout } from './scout-cli.ts';
+import { stubs } from './stubs.ts';
+import { resume } from './workflow.ts';
 
 try {
   const args = process.argv.slice(2);
-  if (args.length && (args.length !== 2 || args[0] !== 'resume')) throw new Error();
-  const id = args.length ? args[1] : await createRun('.stub-runs');
-  if (!args.length) console.log(`Stub run: ${id}`);
-  const outcome = await resume('.stub-runs', id, stubs);
-  console.log(outcome === 'accepted' ? 'Stub: accepted' : 'Stub: needs-human');
-} catch {
-  console.error('Run unavailable or interrupted. Usage: npm run resume -- <run-id>');
+  const standalone = args[0] === 'scout';
+  const { id, Scout } = await openScout(standalone ? args.slice(1) : args);
+  if (standalone) await Scout();
+  else console.log(`Workflow: ${await resume('runs', id, { ...stubs, Scout })}`);
+} catch (error) {
+  console.error(redact(error instanceof Error ? error.message : 'Run interrupted'));
   process.exitCode = 1;
 }

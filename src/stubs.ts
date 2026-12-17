@@ -1,8 +1,7 @@
 import type { Team } from './types.js';
 
-// STUBS ONLY. No tools, models, network calls, or claims of real evidence.
-export const stubs: Team = {
-  Scout: async () => undefined, // deterministic test reruns, no AI
+// Scout is real; the remaining four roles still produce no evidence.
+export const stubs: Omit<Team, 'Scout'> = {
   Diagnoser: async () => undefined, // Omega agent names the cause
   Fixer: async () => undefined, // Omega supervises tirion --prompt in an isolated worktree
   Judge: async () => ({ // deterministic checks, no AI

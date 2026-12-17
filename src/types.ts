@@ -1,3 +1,5 @@
+import type { FlakyTest } from './scout-report.ts';
+
 export type Evidence = 'passed' | 'failed' | 'missing';
 export interface Checks {
   cleanRerunsFromOriginalFailureRate: Evidence;
@@ -11,11 +13,11 @@ export interface Judgment {
   checks: Checks;
 }
 export interface CaseData {
-  sample?: { testId: string; failures: number; runs: number };
+  sample?: FlakyTest;
   cause?: string;
   revision?: string;
   judgment?: Judgment;
-  outcome?: 'accepted' | 'needs-human';
+  outcome?: 'accepted' | 'needs-human' | 'no-flakes';
 }
 export interface Context {
   // External effects must be reconciled by this stable key before retrying.
@@ -25,7 +27,7 @@ export interface Context {
 }
 type Step<T> = (context: Context) => Promise<T>;
 export interface Team {
-  Scout: Step<CaseData['sample']>;
+  Scout: Step<FlakyTest[]>;
   Diagnoser: Step<CaseData['cause']>;
   Fixer: Step<CaseData['revision']>;
   Judge: Step<Judgment>;

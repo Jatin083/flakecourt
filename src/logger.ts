@@ -29,7 +29,9 @@ export async function lastLine(path: string) {
 export function detail(role: Role, data: CaseData): string {
   const sample = data.sample;
   switch (role) {
-    case 'Scout': return sample ? `test=${sample.testId} failures=${sample.failures}/${sample.runs}` : 'no sample';
+    case 'Scout': return sample
+      ? `test=${sample.testId} failures=${sample.failures}/${sample.runs} rate=${(100 * sample.failureRate).toFixed(2)}%`
+      : 'no flaky tests';
     case 'Diagnoser': return `cause=${data.cause ?? 'unknown'}`;
     case 'Fixer': return `revision=${data.revision ?? 'none'}`;
     case 'Judge': return `reason=${data.judgment?.reason ?? 'missing'}`;

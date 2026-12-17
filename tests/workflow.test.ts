@@ -5,8 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createRun, hasProof, resume } from '../src/workflow.js';
-import { stubs } from '../src/stubs.js';
+import { stubs as remainingRoles } from '../src/stubs.js';
 import type { Checks, Context, Judgment } from '../src/types.js';
+
+const stubs = { ...remainingRoles, Scout: async () => [
+  { testId: 'case-1', failures: 1, runs: 4, failureRate: 0.25, commitSha: 'abc' },
+] };
 
 let root: string;
 let id: string;
@@ -30,6 +34,16 @@ it.each(Object.keys(proof.checks) as (keyof Checks)[])('requires positive eviden
   for (const value of ['missing', 'failed', undefined]) {
     expect(hasProof({ ...proof, checks: { ...proof.checks, [key]: value } })).toBe(false);
   }
+});
+
+it('reports a clean Scout result without attempting diagnosis or repair', async () => {
+  const Diagnoser = vi.fn(stubs.Diagnoser);
+  const Reporter = vi.fn(stubs.Reporter);
+  const team = { ...stubs, Scout: async () => [], Diagnoser, Reporter };
+  expect(await resume(root, id, team)).toBe('no-flakes');
+  expect(Diagnoser).not.toHaveBeenCalled();
+  expect(Reporter).toHaveBeenCalledTimes(1);
+  expect(Reporter.mock.calls[0][0].data.outcome).toBe('no-flakes');
 });
 
 it('routes each rejection back to Fixer, then reports once and restores a lost log', async () => {
@@ -78,7 +92,6 @@ it('keeps useful error context but strips credentials and forged lines', async (
   try {
     const team = {
       ...stubs,
-      Scout: async () => ({ testId: 'case-1', failures: 1, runs: 4 }),
       Diagnoser: async () => 'race sensitive-value',
       Fixer: async () => { throw new Error('timeout\r\nAuthorization: Bearer not-for-logs'); },
     };

@@ -30,7 +30,11 @@ interface Result { attempt: number; data: CaseData }
 async function perform(role: Role, team: Team, ctx: Context): Promise<CaseData> {
   const data = structuredClone(ctx.data);
   switch (role) {
-    case 'Scout': return { sample: await team.Scout(ctx) };
+    case 'Scout': {
+      // The full report stays on disk; the repair workflow handles a single case.
+      const [sample] = await team.Scout(ctx);
+      return sample ? { sample } : { outcome: 'no-flakes' };
+    }
     case 'Diagnoser': return { ...data, cause: await team.Diagnoser(ctx) };
     case 'Fixer': return { ...data, judgment: undefined, revision: await team.Fixer(ctx) };
     case 'Judge': {
@@ -54,9 +58,13 @@ async function load(path: string): Promise<AgentWorkflowCheckpoint | undefined> 
   }
 }
 
-export async function resume(root: string, id: string, team: Team) {
+export function runDirectory(root: string, id: string) {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) throw new Error('Invalid run ID');
-  const dir = join(root, id);
+  return join(root, id);
+}
+
+export async function resume(root: string, id: string, team: Team) {
+  const dir = runDirectory(root, id);
   const path = join(dir, 'checkpoint.json');
   const file = join(dir, 'run.log');
   const checkpoint = await load(path);
@@ -104,7 +112,9 @@ export async function resume(root: string, id: string, team: Team) {
     name: 'Flakecourt', entryNodeIds: ['Scout'], outputNodeId: 'Reporter',
     steps: roles.map(role => toolStep(role, role)),
     edges: [
-      workflowEdge('Scout', 'Diagnoser'), workflowEdge('Diagnoser', 'Fixer'),
+      workflowEdge('Scout', 'Diagnoser', { condition: { path: 'output.content.data.sample', exists: true } }),
+      workflowEdge('Scout', 'Reporter', { kind: 'fallback' }),
+      workflowEdge('Diagnoser', 'Fixer'),
       workflowEdge('Fixer', 'Judge'), workflowEdge('Judge', 'Reporter'),
       workflowLoopEdge('Judge', 'Fixer', { maxPasses, until: { path: 'output.content.data.outcome', exists: true } }),
     ],
