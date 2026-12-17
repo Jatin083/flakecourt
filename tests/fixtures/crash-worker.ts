@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resume } from '../../src/workflow.ts';
@@ -17,6 +18,13 @@ const outcome = await resume(root, id, {
   },
   async Fixer(ctx) {
     await record(ctx);
+    if (ctx.attempt === 2) {
+      // The replacement process must see the same inputs, not just the same key.
+      assert.deepEqual(ctx.data.sample, { testId: 'timing.test', failures: 2, runs: 6 });
+      assert.equal(ctx.data.cause, 'late completion');
+      assert.equal(ctx.data.revision, 'patch-1');
+      assert.equal(ctx.data.judgment?.reason, 'Stub: no evidence collected');
+    }
     if (mode === 'crash' && ctx.attempt === 2) {
       // Hold this specific tool open until the parent forcibly terminates us.
       await new Promise(() => {

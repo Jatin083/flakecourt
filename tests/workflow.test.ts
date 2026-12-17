@@ -115,6 +115,9 @@ it('resumes a killed Omega loop in a fresh process without replaying finished ro
     expect(saved.nextNodeIds).toEqual(['Fixer']);
     const second = start('resume');
     expect(await once(second, 'exit')).toEqual([0, null]);
+    const final = JSON.parse(await readFile(join(root, id, 'checkpoint.json'), 'utf8'));
+    expect(final.phase).toBe('finished');
+    expect(final.nextNodeIds).toEqual([]);
     const calls = await readFile(join(root, 'calls'), 'utf8');
     expect(calls.trim().split('\n')).toEqual([
       'Scout:1', 'Diagnoser:1', 'Fixer:1', 'Judge:1', 'Fixer:2',
