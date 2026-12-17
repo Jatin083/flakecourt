@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -37,6 +37,22 @@ it('does not reuse an old report when the next suite cannot start', async () => 
   await expect(collect('startup')).rejects.toThrow('Scout run 2: Suite did not produce');
   expect((await readFile(output, 'utf8')).trim().split('\n')).toHaveLength(1);
 }, 40000);
+
+it('resumes only the interrupted run, discarding uncommitted bytes and reporting once', async () => {
+  await expect(collect('interrupt')).rejects.toThrow('Scout run 2');
+  const first = await readFile(output, 'utf8');
+  await appendFile(output, `${first}{"partial":`);
+  await expect(collect('repeat')).rejects.toThrow('config changed');
+  const results = await collect('interrupt');
+  expect(results).toEqual([{ testId: 'sample.test.js::suite example', commitSha: JSON.parse(first).commitSha,
+    failures: 1, runs: 2, failureRate: 0.5 }]);
+  expect(await collectScout(config, output)).toEqual(results);
+  expect(JSON.parse(await readFile(join(root, 'flakes.json'), 'utf8'))).toEqual(results);
+  expect(await readFile(`${output}.calls`, 'utf8')).toBe('1\n2\n2\n');
+  expect((await readFile(output, 'utf8')).trim().split('\n')).toHaveLength(2);
+  await writeFile(output, first);
+  await expect(collectScout(config, output)).rejects.toThrow('missing committed results');
+}, 60000);
 
 it('kills both the test process and its worker on timeout without writing test failures', async () => {
   await expect(collect('hang', 4000)).rejects.toThrow('Suite timed out after 4000 ms');
