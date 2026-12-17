@@ -1,29 +1,40 @@
-import { rename, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { Role } from './types.js';
+import { appendFile, readFile } from 'node:fs/promises';
+import { maskKnownCredentialValues } from '@future-agi/omega-core';
+import type { CaseData, Role } from './types.js';
 
-export interface Event {
-  time: number;
-  role: Role;
-  attempt: number;
-  status: 'started' | 'completed' | 'interrupted' | 'accepted' | 'rejected' | 'needs-human';
-}
-
-// One writer per run. A crash before rename leaves the previous snapshot intact.
-export async function replace(path: string, text: string) {
-  await writeFile(`${path}.tmp`, text, { flush: true });
-  await rename(`${path}.tmp`, path);
-}
-
-// Rebuild from the checkpoint, never append untrusted agent output or errors.
-export function writeLog(dir: string, events: Event[]) {
-  const lines = events.map(({ time, role, attempt, status }) => {
-    if (!['Scout', 'Diagnoser', 'Fixer', 'Judge', 'Reporter'].includes(role) ||
-        !['started', 'completed', 'interrupted', 'accepted', 'rejected', 'needs-human'].includes(status) ||
-        !Number.isInteger(attempt) || attempt < 1 || attempt > 3 || !Number.isSafeInteger(time)) {
-      throw new Error('Invalid log event');
+// Treat all role text as untrusted, including exception messages and test IDs.
+function redact(text: string) {
+  let safe = maskKnownCredentialValues(text).replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ');
+  for (const [name, value] of Object.entries(process.env)) {
+    if (value && /token|secret|password|credential|key|auth/i.test(name)) {
+      safe = safe.replaceAll(value, '[redacted]');
     }
-    return `${new Date(time).toISOString()} ${role} attempt=${attempt} ${status}\n`;
-  });
-  return replace(join(dir, 'run.log'), lines.join(''));
+  }
+  return safe
+    .replace(/\b(?:authorization|bearer|basic|password|passwd|token|api[-_ ]?key|secret|credential|cookie|private key)\b.*|\S*(?:secret|password|token|api[_-]?key)\S*.*/gi, '[redacted]')
+    .replace(/\S+:\/\/\S+|(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)\S+|[\w+\/=.-]{32,}/gi, '[redacted]')
+    .slice(0, 140);
+}
+
+export async function lastLine(path: string) {
+  try {
+    return (await readFile(path, 'utf8')).trimEnd().split('\n').at(-1);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+export function detail(role: Role, data: CaseData): string {
+  const sample = data.sample;
+  switch (role) {
+    case 'Scout': return sample ? `test=${sample.testId} failures=${sample.failures}/${sample.runs}` : 'no sample';
+    case 'Diagnoser': return `cause=${data.cause ?? 'unknown'}`;
+    case 'Fixer': return `revision=${data.revision ?? 'none'}`;
+    case 'Judge': return `reason=${data.judgment?.reason ?? 'missing'}`;
+    case 'Reporter': return `outcome=${data.outcome}`;
+  }
+}
+
+export function log(path: string, event: string, message: string) {
+  return appendFile(path, `${new Date().toISOString()} ${event} — ${redact(message)}\n`, { flush: true });
 }

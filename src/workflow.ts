@@ -1,15 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { replace, writeLog, type Event } from './logger.js';
+import {
+  AgentWorkflowRunner, createOmega, defineWorkflow, toolStep, workflowEdge, workflowLoopEdge,
+  type AgentWorkflowCheckpoint, type JsonObject, type ToolDefinition,
+} from '@future-agi/omega-core';
+import { detail, lastLine, log } from './logger.js';
 import type { CaseData, Context, Judgment, Role, Team } from './types.js';
-
-interface State {
-  next: Role | 'done';
-  attempt: number;
-  data: CaseData;
-  events: Event[];
-}
 
 export function hasProof(result: Judgment): boolean {
   const checks = result.checks;
@@ -22,76 +19,109 @@ export function hasProof(result: Judgment): boolean {
 
 export async function createRun(root: string) {
   const id = randomUUID();
-  const dir = join(root, id);
-  await mkdir(dir, { recursive: true });
-  const state: State = { next: 'Scout', attempt: 1, data: {}, events: [] };
-  await replace(join(dir, 'checkpoint.json'), JSON.stringify(state));
+  await mkdir(join(root, id), { recursive: true });
   return id;
 }
 
-async function advance(state: State, role: Role, ctx: Context, team: Team): Promise<Event['status']> {
-  const { data } = state;
+const roles: Role[] = ['Scout', 'Diagnoser', 'Fixer', 'Judge', 'Reporter'];
+const maxPasses = 3;
+interface Result { attempt: number; data: CaseData }
+
+async function perform(role: Role, team: Team, ctx: Context): Promise<CaseData> {
+  const data = structuredClone(ctx.data);
   switch (role) {
-    case 'Scout':
-      data.sample = await team.Scout(ctx);
-      state.next = 'Diagnoser';
-      break;
-    case 'Diagnoser':
-      data.cause = await team.Diagnoser(ctx);
-      state.next = 'Fixer';
-      break;
-    case 'Fixer':
-      data.revision = await team.Fixer(ctx);
-      delete data.judgment;
-      state.next = 'Judge';
-      break;
+    case 'Scout': return { sample: await team.Scout(ctx) };
+    case 'Diagnoser': return { ...data, cause: await team.Diagnoser(ctx) };
+    case 'Fixer': return { ...data, judgment: undefined, revision: await team.Fixer(ctx) };
     case 'Judge': {
       const result = await team.Judge(ctx);
       const accepted = hasProof(result);
-      data.judgment = { ...result, accepted, reason: result.accepted && !accepted
-        ? 'Incomplete proof or missing reason' : result.reason };
-      if (!accepted && state.attempt < 3) {
-        state.attempt++;
-        state.next = 'Fixer';
-      } else {
-        data.outcome = accepted ? 'accepted' : 'needs-human';
-        state.next = 'Reporter';
-      }
-      return accepted ? 'accepted' : 'rejected';
+      const reason = result.accepted && !accepted ? 'Incomplete proof or missing reason' : result.reason;
+      return { ...data, judgment: { ...result, accepted, reason },
+        outcome: accepted ? 'accepted' : ctx.attempt === maxPasses ? 'needs-human' : undefined };
     }
     case 'Reporter':
       await team.Reporter(ctx);
-      state.next = 'done';
-      return data.outcome!;
-    default:
-      throw new Error('Invalid workflow step');
+      return data;
   }
-  return 'completed';
+}
+
+async function load(path: string): Promise<AgentWorkflowCheckpoint | undefined> {
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
 }
 
 export async function resume(root: string, id: string, team: Team) {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) throw new Error('Invalid run ID');
   const dir = join(root, id);
   const path = join(dir, 'checkpoint.json');
-  const state: State = JSON.parse(await readFile(path, 'utf8'));
-  await writeLog(dir, state.events); // repair a crash between checkpoint and log publication
-  while (state.next !== 'done') {
-    const { next: role, attempt } = state;
-    const ctx = { key: `${id}:${role}:${attempt}`, attempt, data: structuredClone(state.data) };
-    const save = async (status: Event['status']) => {
-      state.events.push({ time: Date.now(), role, attempt, status });
-      await replace(path, JSON.stringify(state));
-      await writeLog(dir, state.events);
-    };
-    await save('started');
-    let status: Event['status'];
-    try {
-      status = await advance(state, role, ctx, team);
-    } catch {
-      await save('interrupted');
-      throw new Error('Step interrupted; resume this run');
+  const file = join(dir, 'run.log');
+  const checkpoint = await load(path);
+  // Each serial tool returns its case snapshot. Read the last successful Omega step on restart.
+  const steps = checkpoint?.state.steps as { nodeId: Role; status: string; output: { content: Result } }[] | undefined;
+  const finished = steps?.filter(step => step.status === 'succeeded') ?? [];
+  let prior: Result = finished.at(-1)?.output.content ?? { attempt: 1, data: {} };
+  const last = await lastLine(file);
+  if (!last && checkpoint) {
+    for (const { nodeId, output } of finished) {
+      const { attempt, data } = output.content;
+      await log(file, `${nodeId} attempt=${attempt} recovered`, detail(nodeId, data));
     }
-    await save(status);
   }
-  return state.data.outcome;
+  if (checkpoint?.phase === 'finished') {
+    if (!last?.includes(' Run stopped ')) await log(file, 'Run stopped', `finished: ${prior.data.outcome}`);
+    return prior.data.outcome;
+  }
+  if (last && !last.includes(' Run stopped ')) {
+    await log(file, 'Run stopped', 'unexpected interruption detected on restart');
+  }
+  if (checkpoint || last) await log(file, 'Run resumed', `after superstep ${checkpoint?.superstep ?? 'none'}`);
+  else await log(file, 'Run started', 'Flakecourt workflow');
+
+  const tools: ToolDefinition[] = roles.map(role => ({
+    name: role, description: `Run ${role}`, inputSchema: { type: 'object' },
+    async execute() {
+      const attempt = prior.attempt + Number(role === 'Fixer' && !!prior.data.judgment);
+      const event = `${role} attempt=${attempt}`;
+      const ctx = { key: `${id}:${role}:${attempt}`, attempt, data: structuredClone(prior.data) };
+      await log(file, `${event} started`, `test=${ctx.data.sample?.testId ?? 'unavailable'}`);
+      try {
+        const data = await perform(role, team, ctx);
+        const status = role === 'Judge' ? (data.judgment?.accepted ? 'accepted' : 'rejected') : 'completed';
+        await log(file, `${event} ${status}`, detail(role, data));
+        prior = { attempt, data };
+        return JSON.parse(JSON.stringify(prior)) as JsonObject;
+      } catch (error) {
+        await log(file, `${event} interrupted`, error instanceof Error ? error.message : 'unknown error');
+        throw new Error('Step interrupted');
+      }
+    },
+  }));
+  const { workflow } = defineWorkflow({
+    name: 'Flakecourt', entryNodeIds: ['Scout'], outputNodeId: 'Reporter',
+    steps: roles.map(role => toolStep(role, role)),
+    edges: [
+      workflowEdge('Scout', 'Diagnoser'), workflowEdge('Diagnoser', 'Fixer'),
+      workflowEdge('Fixer', 'Judge'), workflowEdge('Judge', 'Reporter'),
+      workflowLoopEdge('Judge', 'Fixer', { maxPasses, until: { path: 'output.content.data.outcome', exists: true } }),
+    ],
+  });
+  const runner = new AgentWorkflowRunner({
+    runtime: createOmega({ tools }).runtime,
+    async onEvent(event) {
+      if (event.kind !== 'workflow.checkpointed' || !event.checkpoint) return;
+      await writeFile(`${path}.tmp`, JSON.stringify(event.checkpoint), { flush: true });
+      await rename(`${path}.tmp`, path);
+    },
+  });
+  const input = { input: { id } };
+  const run = checkpoint
+    ? await runner.resume(workflow, input, { checkpoint })
+    : await runner.run(workflow, input);
+  await log(file, 'Run stopped', `${run.status}: ${prior.data.outcome ?? 'unfinished'}`);
+  if (run.status !== 'succeeded') throw new Error('Step interrupted; resume this run');
+  return prior.data.outcome;
 }

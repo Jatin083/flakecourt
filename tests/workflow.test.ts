@@ -39,11 +39,13 @@ it('routes each rejection back to Fixer, then reports once and restores a lost l
   expect(Fixer.mock.calls[1][0].data.judgment?.reason).toBe('Stub: no evidence collected');
   expect(Reporter.mock.calls[0][0].data.outcome).toBe('needs-human');
   const text = await readFile(log, 'utf8');
-  expect(text.trim().split('\n')).toHaveLength(18);
-  expect(text).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z Scout attempt=1 started/);
+  expect(text.trim().split('\n')).toHaveLength(20);
+  expect(text).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z Scout attempt=1 started/m);
+  expect(text).toContain('Judge attempt=3 rejected — reason=Stub: no evidence collected');
+  expect(text).toContain('Run stopped — succeeded: needs-human');
   await rm(log);
-  await resume(root, id, team);
-  expect(await readFile(log, 'utf8')).toBe(text);
+  expect(await resume(root, id, team)).toBe('needs-human');
+  expect(await readFile(log, 'utf8')).toContain('Reporter attempt=3 recovered');
   expect(Reporter).toHaveBeenCalledTimes(1);
 });
 
