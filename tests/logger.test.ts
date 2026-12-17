@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { redact } from '../src/logger.ts';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { log, redact } from '../src/logger.ts';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -10,8 +13,48 @@ it.each([
   `commit=${sha}`, `test=${testId}`, 'src/security/authorization/password-reset/validation.test.ts',
   String.raw`packages\authentication\tests\credentials\session-handler.test.ts`,
   'a_long_descriptive_test_identifier_that_exceeds_32_characters', 'src/task-runner/dispatch.test.ts',
+  'packages/secret-manager/token.test.ts::token refresh handles password changes',
 ])('keeps report detail: %s', text => {
   expect(redact(text)).toBe(text);
+});
+
+const github = `https://github.com/Jatin083/flakecourt/blob/${sha}/src/logger.ts#L12-L24`;
+const sonar = 'https://sonarcloud.io/dashboard?id=Jatin083_flakecourt&pullRequest=42';
+
+it('writes complete report details together on one log line', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'logger-'));
+  try {
+    const path = join(dir, 'run.log');
+    const message = `test=${testId} commit=${sha} ${github} ${sonar}`;
+    await log(path, 'Reporter', message);
+    expect(await readFile(path, 'utf8')).toContain(`Reporter — ${message}\n`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('strips URL credentials, tracking parameters and unsafe fragments', () => {
+  const link = sonar.replace('https://', 'https://user:not-for-logs@');
+  expect(redact(`${link}&token=not-for-logs&extra=private#not-for-logs`)).toBe(sonar);
+  expect(redact(`${github.split('#')[0]}?access_token=not-for-logs`)).toBe(github.split('#')[0]);
+});
+
+it('rejects encoded secrets even in otherwise allowed URL fields', () => {
+  vi.stubEnv('SCOUT_TEST_SECRET', 'sensitive/value');
+  const masked = redact(`${sonar}&branch=sensitive%2Fvalue`);
+  expect(masked).toContain('[redacted]');
+  expect(masked).not.toContain('sensitive');
+  expect(redact(`${sonar}&branch=ghp%5Fnot-for-logs`)).toBe('[redacted]');
+});
+
+it('checks parsed origins, including the configured SonarQube server', () => {
+  vi.stubEnv('SONAR_HOST_URL', 'https://quality.example.test:9443/');
+  const dashboard = 'https://quality.example.test:9443/dashboard?id=flakecourt&branch=fix%2Frace';
+  expect(redact(dashboard)).toBe(dashboard);
+  for (const link of ['https://github.com.example.test/path', 'https://github.com@example.test/path',
+    'https://quality.example.test/path', 'http://sonarcloud.io/path', 'file:///private/data']) {
+    expect(redact(link)).toBe('[redacted]');
+  }
 });
 
 it('masks configured values even if they look like a commit', () => {
