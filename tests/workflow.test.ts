@@ -1,6 +1,6 @@
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -91,6 +91,14 @@ it('keeps useful error context but strips credentials and forged lines', async (
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it('logs a checkpoint write failure and stops before the next role', async () => {
+  await mkdir(join(root, id, 'checkpoint.json.tmp'));
+  const Diagnoser = vi.fn(stubs.Diagnoser);
+  await expect(resume(root, id, { ...stubs, Diagnoser })).rejects.toThrow('Step interrupted');
+  expect(Diagnoser).not.toHaveBeenCalled();
+  expect(await readFile(log, 'utf8')).toContain('Run stopped — failed: checkpoint save failed: EISDIR');
 });
 
 it('resumes a killed Omega loop in a fresh process without replaying finished roles', async () => {

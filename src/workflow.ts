@@ -113,15 +113,31 @@ export async function resume(root: string, id: string, team: Team) {
     runtime: createOmega({ tools }).runtime,
     async onEvent(event) {
       if (event.kind !== 'workflow.checkpointed' || !event.checkpoint) return;
-      await writeFile(`${path}.tmp`, JSON.stringify(event.checkpoint), { flush: true });
-      await rename(`${path}.tmp`, path);
+      try {
+        await writeFile(`${path}.tmp`, JSON.stringify(event.checkpoint), { flush: true });
+        await rename(`${path}.tmp`, path);
+      } catch (error) {
+        // Avoid putting the full local path in the log.
+        throw new Error(`checkpoint save failed: ${(error as NodeJS.ErrnoException).code ?? 'unknown error'}`);
+      }
     },
   });
   const input = { input: { id } };
-  const run = checkpoint
-    ? await runner.resume(workflow, input, { checkpoint })
-    : await runner.run(workflow, input);
-  await log(file, 'Run stopped', `${run.status}: ${prior.data.outcome ?? 'unfinished'}`);
-  if (run.status !== 'succeeded') throw new Error('Step interrupted; resume this run');
+  try {
+    const run = checkpoint
+      ? await runner.resume(workflow, input, { checkpoint })
+      : await runner.run(workflow, input);
+    // Omega can return a failed run rather than throw when checkpoint persistence fails.
+    if (run.status !== 'succeeded') {
+      const output = run.output;
+      const reason = output && typeof output === 'object' && 'error' in output && typeof output.error === 'string'
+        ? output.error : 'unfinished';
+      throw new Error(`${run.status}: ${reason}`);
+    }
+  } catch (error) {
+    await log(file, 'Run stopped', error instanceof Error ? error.message : 'unknown runner error');
+    throw new Error('Step interrupted; resume this run');
+  }
+  await log(file, 'Run stopped', `succeeded: ${prior.data.outcome}`);
   return prior.data.outcome;
 }
