@@ -5,7 +5,7 @@ import {
   AgentWorkflowRunner, createOmega, defineWorkflow, toolStep, workflowEdge, workflowLoopEdge,
   type AgentWorkflowCheckpoint, type JsonObject, type ToolDefinition,
 } from '@future-agi/omega-core';
-import { detail, lastLine, log } from './logger.js';
+import { detail, lastLine, log } from './logger.ts';
 import type { CaseData, Context, Judgment, Role, Team } from './types.js';
 
 export function hasProof(result: Judgment): boolean {

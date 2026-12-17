@@ -1,3 +1,5 @@
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -70,6 +72,35 @@ it('replays only interrupted work with the same effect key and keeps free text o
   expect(text).toContain('Fixer attempt=1 interrupted');
   expect(text).not.toContain('secret');
 });
+
+it('resumes a killed Omega loop in a fresh process without replaying finished roles', async () => {
+  const worker = new URL('./fixtures/crash-worker.ts', import.meta.url);
+  const start = (mode: string) => fork(worker, [root, id, mode], { execArgv: [] });
+  const first = start('crash');
+  const exit = once(first, 'exit');
+  try {
+    expect(await Promise.race([once(first, 'message'), exit])).toEqual(['inside Fixer', undefined]);
+    expect(first.kill('SIGKILL')).toBe(true);
+    await exit;
+    const saved = JSON.parse(await readFile(join(root, id, 'checkpoint.json'), 'utf8'));
+    expect(saved.phase).toBe('after_superstep');
+    expect(saved.nextNodeIds).toEqual(['Fixer']);
+    const second = start('resume');
+    expect(await once(second, 'exit')).toEqual([0, null]);
+    const calls = await readFile(join(root, 'calls'), 'utf8');
+    expect(calls.trim().split('\n')).toEqual([
+      'Scout:1', 'Diagnoser:1', 'Fixer:1', 'Judge:1', 'Fixer:2',
+      'Fixer:2', 'Judge:2', 'Fixer:3', 'Judge:3', 'Reporter:3',
+    ].map(step => `${id}:${step}`));
+    const text = await readFile(log, 'utf8');
+    expect(text).toContain('test=timing.test failures=2/6');
+    expect(text).toContain('cause=late completion');
+    expect(text).toContain('Run stopped — unexpected interruption');
+    expect(text).toContain('Run resumed — after superstep');
+  } finally {
+    if (!first.killed) first.kill();
+  }
+}, 90000);
 
 it('rejects traversal in a resume ID', async () => {
   await expect(resume(root, '../other', stubs)).rejects.toThrow('Invalid run ID');
